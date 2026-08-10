@@ -1,0 +1,1076 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>音乐台 Music Box · 律动可视化</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2300d2ff'/%3E%3Cstop offset='1' stop-color='%23ff5ca8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='50' cy='50' r='46' fill='url(%23g)'/%3E%3Cpath d='M40 34v32l24-16z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --c0: #00d2ff;
+    --c1: #7a5cff;
+    --c2: #ff5ca8;
+    --bg: #0b0f1a;
+    --panel: rgba(255, 255, 255, .06);
+    --line: rgba(255, 255, 255, .12);
+    --text: #e7ecf5;
+    --muted: #8b93a7;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: ui-sans-serif, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(1200px 800px at 70% -10%, #141b33 0%, var(--bg) 55%),
+      var(--bg);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+  }
+  .app {
+    width: 100%;
+    max-width: 1080px;
+    padding: 28px 24px 44px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  /* ---------- header ---------- */
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 800; letter-spacing: .5px; }
+  .brand .dot {
+    width: 12px; height: 12px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--c0), var(--c2));
+    box-shadow: 0 0 14px var(--c1);
+    animation: pulse 2.4s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.8); opacity: .55; } }
+  .brand small { font-size: 13px; font-weight: 500; color: var(--muted); }
+  .track-title { font-size: 15px; color: var(--muted); max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ---------- stage / canvas ---------- */
+  .stage {
+    position: relative;
+    border-radius: 18px;
+    overflow: hidden;
+    aspect-ratio: 16 / 7;
+    background: linear-gradient(180deg, #0d1326, #070a12);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .45), inset 0 0 0 1px var(--line);
+  }
+  .stage canvas { display: block; width: 100%; height: 100%; }
+  #empty {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 8px;
+    text-align: center; pointer-events: none; transition: opacity .4s;
+  }
+  #empty .t { font-size: 20px; font-weight: 700; letter-spacing: 1px; }
+  #empty .s { font-size: 13px; color: var(--muted); }
+  #empty.hide { opacity: 0; }
+
+  /* ---------- seek ---------- */
+  .seek { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .seek input { flex: 1; }
+
+  /* ---------- transport ---------- */
+  .transport { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .transport-left { display: flex; align-items: center; gap: 14px; }
+  .vol { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .vol input { width: 110px; }
+
+  /* ---------- buttons ---------- */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    border-radius: 12px; padding: 10px 14px; cursor: pointer; transition: .15s; font-size: 14px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn:hover { background: rgba(255, 255, 255, .1); transform: translateY(-1px); }
+  .btn:active { transform: translateY(0); }
+  .btn svg { width: 20px; height: 20px; display: block; }
+  .btn.round { border-radius: 50%; width: 58px; height: 58px; padding: 0; }
+  .btn.primary {
+    background: linear-gradient(135deg, var(--c0), var(--c1)); border: none; color: #06121f;
+    box-shadow: 0 6px 22px rgba(122, 92, 255, .35);
+  }
+  .btn.primary:hover { filter: brightness(1.1); }
+  .btn .hidden { display: none !important; }
+
+  /* ---------- tracks ---------- */
+  .tracks { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .track-chip { cursor: pointer; transition: .15s; }
+  .track-chip.active {
+    border-color: var(--c1); color: #fff;
+    background: rgba(255, 255, 255, .08);
+    box-shadow: 0 0 0 1px var(--c1), 0 0 18px rgba(122, 92, 255, .25);
+  }
+  .track-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c0); display: inline-block; }
+  .tracks .spacer { flex: 1; }
+  .upload { color: var(--c0); }
+
+  /* ---------- range inputs ---------- */
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none; height: 6px; border-radius: 3px;
+    background: linear-gradient(to right, var(--c0), var(--c1)); outline: none; cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+    background: #fff; border: 3px solid var(--c1); box-shadow: 0 0 10px var(--c1);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 16px; height: 16px; border-radius: 50%;
+    background: #fff; border: 3px solid var(--c1); box-shadow: 0 0 10px var(--c1);
+  }
+
+  /* ---------- drag overlay ---------- */
+  #dropOverlay {
+    position: fixed; inset: 0; z-index: 50; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(8, 12, 22, .72); backdrop-filter: blur(6px);
+  }
+  body.dragging #dropOverlay { display: flex; }
+  #dropOverlay .inner {
+    border: 2px dashed var(--c0); border-radius: 20px;
+    padding: 52px 70px; font-size: 20px; font-weight: 700;
+    color: var(--text); background: rgba(255, 255, 255, .04);
+    box-shadow: 0 0 40px rgba(0, 210, 255, .15);
+  }
+  #dropOverlay .inner small { display: block; margin-top: 8px; font-weight: 400; color: var(--muted); font-size: 14px; }
+
+  /* ---------- toast ---------- */
+  #toast {
+    position: fixed; bottom: 28px; left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: rgba(20, 26, 45, .92); border: 1px solid var(--line);
+    padding: 10px 18px; border-radius: 999px; font-size: 14px;
+    opacity: 0; transition: .25s; pointer-events: none; z-index: 60; max-width: 80vw;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  #dbg {
+    position: fixed; bottom: 8px; left: 8px; z-index: 70;
+    font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #6f7890; background: rgba(10, 14, 24, .8);
+    border: 1px solid rgba(255,255,255,.08); border-radius: 8px;
+    padding: 6px 10px; pointer-events: none; white-space: pre; letter-spacing: .2px;
+  }
+
+  @media (max-width: 640px) {
+    .app { padding: 18px 14px 32px; }
+    .stage { aspect-ratio: 16 / 10; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div class="brand"><span class="dot"></span>音乐台 <small>Music Box</small> <small id="ver" style="color:var(--c0);font-weight:700">v1.9</small></div>
+    <div class="track-title" id="trackName">等待播放…</div>
+  </header>
+
+  <div class="stage" id="stage">
+    <canvas id="canvas"></canvas>
+    <div id="empty">
+      <div class="t">🎵 音乐台</div>
+      <div class="s">点击 ▶ 播放演示曲目，或将本地音频拖入窗口</div>
+    </div>
+  </div>
+
+  <div class="seek">
+    <span id="curEl">0:00</span>
+    <input type="range" id="seekEl" min="0" max="1" value="0" step="0.01">
+    <span id="durEl">0:00</span>
+  </div>
+
+  <div class="transport">
+    <div class="transport-left">
+      <button class="btn round" id="prevBtn" title="上一首" aria-label="上一首">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14l-11-7z"/></svg>
+      </button>
+      <button class="btn round primary" id="playBtn" title="播放/暂停" aria-label="播放/暂停">
+        <svg id="icPlay" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        <svg id="icPause" class="hidden" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+      </button>
+      <button class="btn round" id="nextBtn" title="下一首" aria-label="下一首">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
+      </button>
+    </div>
+    <div class="vol">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zM16 8a5 5 0 010 8M18.5 5.5a8.5 8.5 0 010 13"/></svg>
+      <input type="range" id="volEl" min="0" max="100" value="80">
+    </div>
+  </div>
+
+  <div class="tracks" id="trackList"></div>
+
+</div>
+
+<div id="dropOverlay">
+  <div class="inner">⬆ 松开以播放该音频<small>支持 MP3 / WAV / OGG 等格式</small></div>
+</div>
+<div id="toast"></div>
+<div id="dbg"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ============================================================
+   * CONFIG
+   * ============================================================ */
+  var BARS = 64;                 // spectrum bar count
+  var barBoost = 0;              // beat-driven whole-spectrum upward push (0..1)
+  var USABLE_BINS = 160;         // analyser bins actually mapped to bars
+  var MAX_PARTICLES = 600;
+  var BASS_BINS = 10;            // analyser bins used for bass energy (≈40–860 Hz)
+
+  var PALETTES = [
+    ['#00d2ff', '#7a5cff', '#ff5ca8'], // Neon Pulse
+    ['#2dd4bf', '#6366f1', '#a78bfa'], // Midnight Drive
+    ['#22d3ee', '#f59e0b', '#ec4899'], // Solar Flare
+    ['#34d399', '#22d3ee', '#818cf8']  // uploaded-file default
+  ];
+
+  /* ============================================================
+   * DOM refs
+   * ============================================================ */
+  var $ = function (id) { return document.getElementById(id); };
+  var canvas = $('canvas'), c = canvas.getContext('2d');
+  var stageEl = $('stage'), emptyEl = $('empty');
+  var trackNameEl = $('trackName'), trackListEl = $('trackList');
+  var playBtn = $('playBtn'), prevBtn = $('prevBtn'), nextBtn = $('nextBtn');
+  var icPlay = $('icPlay'), icPause = $('icPause');
+  var seekEl = $('seekEl'), curEl = $('curEl'), durEl = $('durEl');
+  var volEl = $('volEl'), fileInput = $('fileInput') || (function () {
+    var i = document.createElement('input');
+    i.type = 'file'; i.accept = 'audio/*'; i.id = 'fileInput'; i.style.display = 'none';
+    document.body.appendChild(i); return i;
+  })();
+  var dropOverlay = $('dropOverlay'), toastEl = $('toast'), dbgEl = $('dbg');
+  var root = document.documentElement;
+
+  /* ============================================================
+   * Audio graph (created lazily on first user gesture)
+   * ============================================================ */
+  var ctx = null, analyser = null, masterGain = null, noiseBuf = null, delaySend = null;
+  var freqData = new Uint8Array(256);
+  var volume = 0.8;
+  var fileSourceNode = null, fileGain = null;
+  var fileBuffer = null;       // decoded AudioBuffer for local files
+  var fileBasePos = 0;         // playback position anchor (seconds)
+  var fileStartAt = 0;         // ctx.currentTime when playback (re)started
+  var fileStopManual = false;  // true when we stopped the source on purpose
+  var displayPeak = 0;
+
+  function makeNoiseBuffer(ac, dur) {
+    var b = ac.createBuffer(1, Math.floor(ac.sampleRate * dur), ac.sampleRate);
+    var d = b.getChannelData(0);
+    for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return b;
+  }
+
+  function ensureAudio() {
+    if (!ctx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      ctx = new AC();
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.6;   // snappier response so beats visibly jump
+      masterGain = ctx.createGain();
+      masterGain.gain.value = volume;
+      analyser.connect(masterGain).connect(ctx.destination);
+      fileGain = ctx.createGain();
+      fileGain.gain.value = 1.25;   // makeup gain so mastered/quiet files reach the analyser
+      noiseBuf = makeNoiseBuffer(ctx, 1);
+
+      // lead shimmer delay network (feedback)
+      var dl = ctx.createDelay(1); dl.delayTime.value = 0.22;
+      var fb = ctx.createGain(); fb.gain.value = 0.34;
+      var send = ctx.createGain(); send.gain.value = 0.32;
+      var out = ctx.createGain(); out.gain.value = 0.45;
+      send.connect(dl); dl.connect(fb); fb.connect(dl);
+      dl.connect(out); out.connect(analyser);
+      delaySend = send;
+    }
+    if (ctx.state === 'suspended') {
+      try { ctx.resume(); } catch (e) { /* ignore */ }
+    }
+    return Promise.resolve(ctx);
+  }
+
+  function midiToFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+  /* ============================================================
+   * Demo-song sequencer
+   * ============================================================ */
+  var SONGS = [
+    {
+      name: 'Neon Pulse', bpm: 120, delay: true, steps: 64,
+      palette: PALETTES[0],
+      chords: [45, 41, 48, 43],                       // Am  F   C   G
+      kick: function (i) { return i % 4 === 0; },
+      hat: function (i) { return i % 2 === 0 ? (i % 16 === 14 ? 0.35 : 0.2) : 0; },
+      bass: function (i) { var c = this.chords[(i / 16) | 0]; return i % 8 === 0 ? c : (i % 8 === 6 ? c + 7 : null); },
+      lead: function (i) { if (i % 4 !== 1) return null; return this.chords[(i / 16) | 0] + 24 + [0, 3, 5, 7, 10][((i >> 2) % 5)]; }
+    },
+    {
+      name: 'Midnight Drive', bpm: 100, delay: false, steps: 64,
+      palette: PALETTES[1],
+      chords: [40, 36, 43, 38],                       // Em  C   G   D
+      kick: function (i) { return i % 16 === 0 || i % 16 === 14; },
+      hat: function (i) { return i % 8 === 4 ? 0.16 : 0; },
+      bass: function (i) { var c = this.chords[(i / 16) | 0]; return i % 8 === 0 ? c : (i % 8 === 4 ? c + 7 : null); },
+      lead: function (i) { if (i % 8 !== 4 && i % 8 !== 0) return null; return this.chords[(i / 16) | 0] + 24 + [0, 3, 5, 7, 10][((i / 8) | 0) % 5]; }
+    },
+    {
+      name: 'Solar Flare', bpm: 140, delay: true, steps: 64,
+      palette: PALETTES[2],
+      chords: [48, 45, 41, 43],                       // C   Am  F   G
+      kick: function (i) { return i % 4 === 0; },
+      hat: function (i) { return i % 2 === 0 ? (i % 8 === 6 ? 0.4 : 0.22) : 0; },
+      bass: function (i) { var c = this.chords[(i / 16) | 0]; return i % 4 === 0 ? c : (i % 4 === 2 ? c + 12 : null); },
+      lead: function (i) { if (i % 2 !== 1) return null; return this.chords[(i / 16) | 0] + 24 + [0, 2, 4, 7, 9][((i / 2) | 0) % 5]; }
+    }
+  ];
+
+  var song = null, schedulerTimer = null, nextStepTime = 0, stepIdx = 0;
+  var position = 0, startTime = 0;
+
+  function stepDurOf(s) { return 60 / s.bpm / 4; }
+  function songDuration(s) { return s.steps * stepDurOf(s); }
+
+  function scheduleStep(step, time, stepDur) {
+    var s = song;
+    if (s.kick(step)) playKick(time);
+    var hat = s.hat(step);
+    if (hat) playHat(time, hat);
+    var bn = s.bass(step);
+    if (bn) playBass(time, bn, stepDur * 0.9);
+    var ln = s.lead(step);
+    if (ln) playLead(time, ln, stepDur * 1.8);
+  }
+
+  function schedulerTick() {
+    var stepDur = stepDurOf(song);
+    while (nextStepTime < ctx.currentTime + 0.12) {
+      scheduleStep(stepIdx, nextStepTime, stepDur);
+      nextStepTime += stepDur;
+      stepIdx = (stepIdx + 1) % song.steps;
+    }
+  }
+
+  /* ----- instruments ----- */
+  function playKick(time) {
+    var osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(150, time);
+    osc.frequency.exponentialRampToValueAtTime(40, time + 0.12);
+    g.gain.setValueAtTime(1, time);
+    g.gain.exponentialRampToValueAtTime(0.001, time + 0.25);
+    osc.connect(g).connect(analyser);
+    osc.start(time); osc.stop(time + 0.3);
+  }
+
+  function playHat(time, vol) {
+    var src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    var hp = ctx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = 7000;
+    var g = ctx.createGain();
+    var dur = 0.045;
+    g.gain.setValueAtTime(vol, time);
+    g.gain.exponentialRampToValueAtTime(0.001, time + dur);
+    src.connect(hp).connect(g).connect(analyser);
+    src.start(time, Math.random() * 0.5, dur + 0.02);
+  }
+
+  function playBass(time, midi, dur) {
+    var osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.value = midiToFreq(midi);
+    var lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 320; lp.Q.value = 1;
+    g.gain.setValueAtTime(0.0001, time);
+    g.gain.exponentialRampToValueAtTime(0.5, time + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, time + dur);
+    osc.connect(lp).connect(g).connect(analyser);
+    osc.start(time); osc.stop(time + dur + 0.05);
+  }
+
+  function playLead(time, midi, dur) {
+    var osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.value = midiToFreq(midi);
+    g.gain.setValueAtTime(0.0001, time);
+    g.gain.exponentialRampToValueAtTime(0.24, time + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, time + dur);
+    osc.connect(g).connect(analyser);
+    if (song.delay && delaySend) osc.connect(delaySend);
+    osc.start(time); osc.stop(time + dur + 0.05);
+  }
+
+  /* ============================================================
+   * Player state machine (unified: demo / file)
+   * ============================================================ */
+  var state = { mode: null, songIndex: -1, fileName: '', playing: false };
+
+  function stopCurrent() {
+    if (schedulerTimer) { clearInterval(schedulerTimer); schedulerTimer = null; }
+    song = null;
+    stopFileSource();
+    fileBuffer = null;
+  }
+
+  function applyPalette(idx) {
+    var p = PALETTES[idx] || PALETTES[3];
+    pal = p;
+    root.style.setProperty('--c0', p[0]);
+    root.style.setProperty('--c1', p[1]);
+    root.style.setProperty('--c2', p[2]);
+  }
+
+  function playDemo(i) {
+    try {
+      ensureAudio();   // synchronous: create + resume ctx within the current gesture
+      stopCurrent();
+      state.mode = 'demo'; state.songIndex = i; state.fileName = ''; state.playing = true;
+      song = SONGS[i];
+      applyPalette(i);
+      position = 0; startTime = ctx.currentTime; nextStepTime = ctx.currentTime + 0.05; stepIdx = 0;
+      schedulerTimer = setInterval(schedulerTick, 25);
+      schedulerTick();
+      updateTransport();
+    } catch (err) { showToast('播放出错: ' + (err && err.message)); }
+  }
+
+  function pauseDemo() {
+    if (!song || !schedulerTimer) return;
+    position += ctx.currentTime - startTime;
+    clearInterval(schedulerTimer); schedulerTimer = null;
+    state.playing = false;
+  }
+
+  function resumeDemo() {
+    if (!song) return;
+    startTime = ctx.currentTime - position;
+    nextStepTime = ctx.currentTime + 0.05;
+    schedulerTimer = setInterval(schedulerTick, 25);
+    schedulerTick();
+    state.playing = true;
+  }
+
+  /* ----- local file playback (pure Web Audio) -----
+   * The media-element path (createMediaElementSource) proved unreliable on some
+   * browsers: with a suspended AudioContext the element plays DIRECTLY to the
+   * speakers and never feeds the analyser (you hear music, but peak stays 0).
+   * Decoding the file into an AudioBuffer and playing it with an
+   * AudioBufferSourceNode uses the same node type as the demo tracks, so the
+   * signal is guaranteed to flow through the analyser. */
+  function decodeFile(buf) {
+    return new Promise(function (resolve, reject) {
+      var r = ctx.decodeAudioData(buf, resolve, reject);
+      if (r && r.then) r.then(resolve, reject);   // modern promise form
+    });
+  }
+
+  function startFileSource(atSec) {
+    if (!fileBuffer || !ctx) return;
+    stopFileSource();
+    atSec = Math.max(0, Math.min(atSec, fileBuffer.duration - 0.02));
+    fileSourceNode = ctx.createBufferSource();
+    fileSourceNode.buffer = fileBuffer;
+    fileSourceNode.connect(fileGain).connect(analyser);
+    fileStopManual = false;
+    fileSourceNode.onended = function () {
+      if (fileStopManual) return;
+      onFileEnded();
+    };
+    fileBasePos = atSec;
+    fileStartAt = ctx.currentTime;
+    fileSourceNode.start(0, atSec);
+    state.playing = true;
+    updateTransport();
+  }
+
+  function stopFileSource() {
+    if (fileSourceNode) {
+      try { fileSourceNode.onended = null; fileSourceNode.stop(); } catch (e) { /* ignore */ }
+      try { fileSourceNode.disconnect(); } catch (e) { /* ignore */ }
+      fileSourceNode = null;
+    }
+  }
+
+  function getFilePos() {
+    if (!fileBuffer) return 0;
+    if (state.playing && fileSourceNode) return fileBasePos + (ctx.currentTime - fileStartAt);
+    return fileBasePos;
+  }
+
+  function playFile(file) {
+    if (!file) { showToast('请选择音频文件'); return; }
+    // macOS Finder drops can give files an empty MIME type; don't reject those.
+    // Only reject clearly non-audio types, and let decodeAudioData surface
+    // actual decode failures.
+    if (file.type && !file.type.startsWith('audio/')) {
+      showToast('不支持的文件类型');
+      return;
+    }
+    try {
+      ensureAudio();   // synchronous: create + resume ctx within the current gesture
+      stopCurrent();
+      state.mode = 'file'; state.fileName = file.name; state.playing = true;
+      applyPalette(-1);
+      updateTransport();
+      file.arrayBuffer().then(function (buf) {
+        return decodeFile(buf);
+      }).then(function (ab) {
+        if (state.mode !== 'file') return;   // user switched away while decoding
+        fileBuffer = ab;
+        startFileSource(0);
+      }).catch(function (err) {
+        state.playing = false;
+        showToast('音频解码失败: ' + (err && err.message ? err.message : String(err)));
+        updateTransport();
+      });
+    } catch (err) {
+      state.playing = false;
+      showToast('播放出错: ' + (err && err.message ? err.message : String(err)));
+      updateTransport();
+    }
+  }
+
+  function onFileEnded() {
+    stopFileSource();
+    state.mode = null; state.fileName = ''; state.playing = false;
+    fileBuffer = null;
+    showToast('播放结束');
+    updateTransport();
+  }
+
+  function togglePlay() {
+    try {
+      ensureAudio();   // synchronous: keep gesture context for play()/resume()
+      if (state.mode === 'demo') {
+        if (state.playing) { pauseDemo(); } else { resumeDemo(); }
+      } else if (state.mode === 'file') {
+        if (!fileBuffer) return;
+        if (state.playing) {
+          fileBasePos = getFilePos();
+          stopFileSource();
+          state.playing = false;
+        } else {
+          startFileSource(fileBasePos);
+        }
+      } else {
+        playDemo(0);
+        return;
+      }
+      updateTransport();
+    } catch (err) { showToast('播放出错: ' + (err && err.message ? err.message : String(err))); }
+  }
+
+  function nextTrack() {
+    if (state.mode === 'demo') playDemo((state.songIndex + 1) % SONGS.length);
+    else playDemo(0);
+  }
+  function prevTrack() {
+    if (state.mode === 'demo') playDemo((state.songIndex + SONGS.length - 1) % SONGS.length);
+    else playDemo(SONGS.length - 1);
+  }
+
+  function seekTo(frac) {
+    if (state.mode === 'demo' && song) {
+      var total = songDuration(song);
+      var t = Math.min(Math.max(frac, 0), 1) * total;
+      position = t;
+      var stepDur = stepDurOf(song);
+      stepIdx = Math.floor(t / stepDur) % song.steps;
+      nextStepTime = ctx.currentTime + 0.05;
+      if (!state.playing) startTime = ctx.currentTime - position;
+    } else if (state.mode === 'file' && fileBuffer) {
+      var t = Math.min(Math.max(frac, 0), 1) * fileBuffer.duration;
+      if (state.playing) startFileSource(t);
+      else fileBasePos = t;
+    }
+  }
+
+  function getPosDur() {
+    if (state.mode === 'demo' && song) {
+      var dur = songDuration(song);
+      var pos = state.playing ? position + (ctx.currentTime - startTime) : position;
+      return [Math.max(0, pos % dur), dur];
+    }
+    if (state.mode === 'file' && fileBuffer) {
+      return [getFilePos(), fileBuffer.duration];
+    }
+    return [0, 0];
+  }
+
+  /* ============================================================
+   * UI update + transport
+   * ============================================================ */
+  var pal = PALETTES[0];
+
+  function fmtTime(sec) {
+    if (!isFinite(sec) || sec < 0) sec = 0;
+    var m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function setPlayIcon(playing) {
+    icPlay.classList.toggle('hidden', playing);
+    icPause.classList.toggle('hidden', !playing);
+  }
+
+  function updateTransport() {
+    var name = '';
+    if (state.mode === 'demo') name = '▶ ' + SONGS[state.songIndex].name;
+    else if (state.mode === 'file') name = '♪ ' + state.fileName;
+    else name = '等待播放…';
+    trackNameEl.textContent = name;
+    setPlayIcon(state.playing);
+    emptyEl.classList.toggle('hide', !!state.playing);
+
+    var chips = trackListEl.querySelectorAll('.track-chip');
+    for (var i = 0; i < chips.length; i++) {
+      chips[i].classList.toggle('active', state.mode === 'demo' && state.songIndex === i);
+    }
+  }
+
+  function buildTrackList() {
+    for (var i = 0; i < SONGS.length; i++) {
+      (function (idx) {
+        var b = document.createElement('button');
+        b.className = 'btn track-chip';
+        b.innerHTML = '<span class="dot"></span>' + SONGS[idx].name;
+        b.addEventListener('click', function () { playDemo(idx); });
+        trackListEl.appendChild(b);
+      })(i);
+    }
+    var spacer = document.createElement('div'); spacer.className = 'spacer';
+    var up = document.createElement('button');
+    up.className = 'btn upload';
+    up.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zM5 18h14v2H5z"/></svg>上传音乐';
+    up.addEventListener('click', function () { ensureAudio(); fileInput.click(); });
+    trackListEl.appendChild(spacer);
+    trackListEl.appendChild(up);
+  }
+
+  var toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 3000);
+  }
+
+  /* ============================================================
+   * Canvas / visualizer
+   * ============================================================ */
+  var W = 0, H = 0, dpr = window.devicePixelRatio || 1;
+  var BASE_H = 0.72;   // baseline height fraction of canvas
+
+  function resizeCanvas() {
+    var w = stageEl.clientWidth, h = stageEl.clientHeight;
+    if (!w || !h) return;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    W = w; H = h;
+  }
+
+  var ro = new ResizeObserver(resizeCanvas);
+  ro.observe(stageEl);
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  function roundRect(x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function hexA(hex, a) {
+    var n = parseInt(hex.slice(1), 16);
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
+
+  function drawBackground() {
+    var g = c.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#0d1326');
+    g.addColorStop(1, '#070a12');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+
+    var baseY = H * BASE_H;
+    var g2 = c.createLinearGradient(0, baseY, 0, H);
+    g2.addColorStop(0, hexA(pal[0], 0));
+    g2.addColorStop(1, hexA(pal[1], 0.12));
+    c.fillStyle = g2;
+    c.fillRect(0, baseY, W, H - baseY);
+  }
+
+  function drawBars() {
+    var pad = 14;
+    var x0 = pad, x1 = W - pad;
+    var barW = (x1 - x0) / BARS;
+    var gap = Math.max(1.5, barW * 0.18);
+    var baseY = H * BASE_H;
+    var maxH = baseY - 10;
+
+    var grad = c.createLinearGradient(0, baseY - maxH, 0, baseY);
+    grad.addColorStop(0, pal[0]);
+    grad.addColorStop(0.55, pal[1]);
+    grad.addColorStop(1, pal[2]);
+
+    var scale = Math.max(displayPeak / 255, 0.06);   // auto-normalize to current loudness
+    for (var i = 0; i < BARS; i++) {
+      var f = (i + 0.5) / BARS;
+      var bin = Math.max(1, Math.floor(Math.pow(f, 2.2) * USABLE_BINS));
+      var raw = freqData[bin] / 255;
+      var val = Math.min(raw / scale, 1.25);
+      var h = Math.min(Math.pow(val, 1.0) * maxH * 0.9 + barBoost * maxH, maxH);
+      var x = x0 + i * barW;
+      var bw = barW - gap;
+
+      c.fillStyle = grad;
+      roundRect(x, baseY - h, bw, h, 2);
+      c.fill();
+
+      // mirrored reflection
+      c.globalAlpha = 0.16;
+      roundRect(x, baseY, bw, Math.min(h, H - baseY), 2);
+      c.fill();
+      c.globalAlpha = 1;
+    }
+  }
+
+  /* ----- particles ----- */
+  var particles = [];
+  var rings = [];            // beat shockwave rings
+  var flash = 0;
+
+  function spawnBurst(strength) {
+    var n = Math.round(90 + 130 * strength);
+    var cx = W / 2, cy = H * 0.58;
+    var s = 1 + strength;
+    for (var i = 0; i < n; i++) {
+      if (particles.length >= MAX_PARTICLES) break;
+      var ang = Math.random() * Math.PI * 2;
+      var sp = (0.8 + Math.random() * 2.2) * s;
+      particles.push({
+        x: cx, y: cy,
+        vx: Math.cos(ang) * sp,
+        vy: Math.sin(ang) * sp - 0.6,
+        life: 0, maxLife: 0.7 + Math.random() * 1.2,
+        size: 2 + Math.random() * 4.5,
+        color: pal[(Math.random() * pal.length) | 0]
+      });
+    }
+    // expanding shockwave ring
+    rings.push({
+      r: 8,
+      maxR: Math.max(W, H) * (0.32 + 0.2 * strength),
+      life: 0, maxLife: 0.7,
+      strength: s,
+      color: pal[(Math.random() * pal.length) | 0]
+    });
+  }
+
+  function spawnAmbient(dt) {
+    // richer dust cloud while music plays, gentle floating embers when idle
+    var rate = state.playing ? 26 : 8;
+    if (Math.random() < dt * rate) {
+      if (particles.length >= MAX_PARTICLES) return;
+      var rising = Math.random() < 0.8;
+      particles.push({
+        x: Math.random() * W,
+        y: rising ? H + 4 : Math.random() * H,
+        vx: (Math.random() - 0.5) * 0.25,
+        vy: rising ? -(0.15 + Math.random() * 0.45) : (Math.random() - 0.5) * 0.15,
+        life: 0, maxLife: 2.5 + Math.random() * 3.5,
+        size: 1.2 + Math.random() * 2.6,
+        color: pal[(Math.random() * pal.length) | 0]
+      });
+    }
+  }
+
+  function drawParticles(dt) {
+    var TAU = Math.PI * 2;
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife || p.x < -12 || p.x > W + 12 || p.y < -20 || p.y > H + 20) {
+        particles.splice(i, 1);
+        continue;
+      }
+      var step = dt * 60;
+      p.x += p.vx * step;
+      p.y += p.vy * step;
+      p.vy += 0.02 * step;
+    }
+
+    c.globalCompositeOperation = 'lighter';
+    for (var j = 0; j < particles.length; j++) {
+      var q = particles[j];
+      var a = 1 - q.life / q.maxLife;
+      c.fillStyle = q.color;
+      c.globalAlpha = a;
+      // motion streak for fast particles
+      var spd = q.vx * q.vx + q.vy * q.vy;
+      if (spd > 2.5) {
+        c.globalAlpha = a * 0.4;
+        c.strokeStyle = q.color;
+        c.lineWidth = q.size * 0.8;
+        c.beginPath();
+        c.moveTo(q.x, q.y);
+        c.lineTo(q.x - q.vx * 0.9, q.y - q.vy * 0.9);
+        c.stroke();
+        c.globalAlpha = a;
+      }
+      // glow halo
+      c.globalAlpha = a * 0.35;
+      c.beginPath(); c.arc(q.x, q.y, q.size * 3, 0, TAU); c.fill();
+      // bright core
+      c.globalAlpha = a;
+      c.beginPath(); c.arc(q.x, q.y, q.size, 0, TAU); c.fill();
+    }
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 1;
+  }
+
+  function drawRings(dt) {
+    c.globalCompositeOperation = 'lighter';
+    for (var i = rings.length - 1; i >= 0; i--) {
+      var r = rings[i];
+      r.life += dt;
+      if (r.life >= r.maxLife) { rings.splice(i, 1); continue; }
+      var t = r.life / r.maxLife;
+      var rr = r.r + (r.maxR - r.r) * (1 - Math.pow(1 - t, 3));
+      var a = (1 - t) * 0.55 * r.strength;
+      c.strokeStyle = r.color;
+      c.globalAlpha = a;
+      c.lineWidth = 3 * (1 - t) + 1;
+      c.beginPath();
+      c.arc(W / 2, H * 0.58, rr, 0, Math.PI * 2);
+      c.stroke();
+    }
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 1;
+  }
+
+  function drawBeatFlash(dt) {
+    if (flash <= 0.02) return;
+    flash = Math.max(0, flash - dt * 2.2);
+    var rad = Math.max(W, H) * 0.75;
+    var g = c.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, rad);
+    g.addColorStop(0, hexA(pal[0], 0.12 * flash));
+    g.addColorStop(0.5, hexA(pal[1], 0.06 * flash));
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+  }
+
+  /* ----- beat detection ----- */
+  var bassHistory = [];
+  var prevEnergy = 0;
+  var lastBeatAt = 0;
+
+  function detectBeat() {
+    var sum = 0;
+    for (var i = 1; i <= BASS_BINS; i++) sum += freqData[i];
+    var energy = sum / BASS_BINS / 255;                // raw bass energy 0..1
+    var norm = displayPeak > 20 ? energy / (displayPeak / 255) : energy; // loudness-normalized
+    bassHistory.push(norm);
+    if (bassHistory.length > 60) bassHistory.shift();
+
+    var mean = 0;
+    for (var k = 0; k < bassHistory.length; k++) mean += bassHistory[k];
+    mean /= bassHistory.length;
+    var threshold = Math.max(mean * 1.22, 0.04);       // sensitive to real mastered music
+
+    var now = performance.now();
+    var hit = norm > threshold && norm > prevEnergy && now - lastBeatAt > 200;
+    prevEnergy = norm;
+    if (hit) {
+      lastBeatAt = now;
+      return Math.min((norm - threshold) / threshold, 1);
+    }
+    return 0;
+  }
+
+  /* ----- main render loop ----- */
+  var lastT = performance.now();
+  var seekDragging = false;
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    var dt = Math.min((now - lastT) / 1000, 0.05);
+    lastT = now;
+
+    if (analyser) analyser.getByteFrequencyData(freqData);
+    else freqData.fill(0);
+
+    // rolling display peak (fast attack, slow decay) for auto-normalization
+    var frameMax = 0;
+    for (var i = 1; i <= USABLE_BINS; i++) if (freqData[i] > frameMax) frameMax = freqData[i];
+    displayPeak = Math.max(frameMax, displayPeak * 0.995, 12);
+
+    var beat = detectBeat();
+    if (beat > 0) {
+      flash = 1;
+      barBoost = 0.4;                       // whole spectrum jumps up on each beat
+      spawnBurst(beat);
+    }
+    barBoost *= 0.9;
+    spawnAmbient(dt);
+
+    drawBackground();
+    drawBars();
+    drawParticles(dt);
+    drawRings(dt);
+    drawBeatFlash(dt);
+
+    if (!seekDragging) {
+      var pd = getPosDur();
+      seekEl.max = pd[1] || 1;
+      seekEl.value = Math.min(pd[0], seekEl.max);
+      curEl.textContent = fmtTime(pd[0]);
+      durEl.textContent = fmtTime(pd[1]);
+    }
+
+    if (frameCount++ % 8 === 0) updateDbg();
+  }
+  var frameCount = 0;
+  var fileSilentFrames = 0;
+  function updateDbg() {
+    var peak = 0;
+    if (analyser) { analyser.getByteFrequencyData(freqData); for (var i = 0; i < freqData.length; i++) if (freqData[i] > peak) peak = freqData[i]; }
+    dbgEl.textContent =
+      'v1.9 | ' + (state.mode || 'idle') + ' | playing:' + (state.playing ? 'Y' : 'N') +
+      ' | ctx:' + (ctx ? ctx.state : '-') +
+      ' | peak:' + peak +
+      (state.mode === 'file' ? (' | file:' + (fileBuffer ? (state.playing ? 'run' : 'paused') + ' ' + getFilePos().toFixed(1) + '/' + fileBuffer.duration.toFixed(0) : 'decoding')) : '');
+
+    // auto-diagnose: file mode "playing" but the analyser stays silent ~2.5s
+    if (state.mode === 'file' && state.playing && peak === 0) fileSilentFrames++;
+    else fileSilentFrames = 0;
+    if (fileSilentFrames > 19 && !window.__filediag) {
+      window.__filediag = true;
+      var parts = ['音频文件无信号'];
+      parts.push(fileBuffer ? ('已解码 ' + fileBuffer.duration.toFixed(0) + 's,位置 ' + getFilePos().toFixed(1) + 's') : '解码中或失败');
+      if (ctx && ctx.state === 'suspended') parts.push('AudioContext 被挂起(需先点击页面)');
+      showToast(parts.join(' | ') + ' | 请把底部诊断条整行发我');
+    }
+    if (state.mode !== 'file') window.__filediag = false;
+  }
+  requestAnimationFrame(frame);
+
+  /* ============================================================
+   * Events
+   * ============================================================ */
+  playBtn.addEventListener('click', togglePlay);
+  prevBtn.addEventListener('click', prevTrack);
+  nextBtn.addEventListener('click', nextTrack);
+
+  seekEl.addEventListener('input', function () {
+    seekDragging = true;
+    var frac = seekEl.value / (seekEl.max || 1);
+    curEl.textContent = fmtTime(frac * (getPosDur()[1] || 0));
+  });
+  seekEl.addEventListener('change', function () {
+    seekDragging = false;
+    seekTo(seekEl.value / (seekEl.max || 1));
+  });
+
+  volEl.addEventListener('input', function () {
+    volume = volEl.value / 100;
+    if (masterGain) masterGain.gain.setTargetAtTime(volume, ctx.currentTime, 0.02);
+  });
+
+  fileInput.addEventListener('change', function () {
+    if (fileInput.files && fileInput.files[0]) playFile(fileInput.files[0]);
+    fileInput.value = '';
+  });
+
+  // (file 'ended' is handled by onFileEnded, attached per-element in playFile)
+
+  document.addEventListener('keydown', function (e) {
+    if (e.code === 'Space' && !e.target.closest('input,button')) {
+      e.preventDefault();
+      togglePlay();
+    }
+  });
+
+  /* ----- drag & drop ----- */
+  var dragDepth = 0;
+  window.addEventListener('dragover', function (e) {
+    e.preventDefault();
+    if (!dropOverlay.classList.contains('show-over')) {
+      document.body.classList.add('dragging');
+    }
+  });
+  window.addEventListener('dragenter', function (e) { e.preventDefault(); dragDepth++; });
+  window.addEventListener('dragleave', function (e) {
+    e.preventDefault();
+    dragDepth--;
+    if (dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); }
+  });
+  window.addEventListener('drop', function (e) {
+    e.preventDefault();
+    dragDepth = 0;
+    document.body.classList.remove('dragging');
+    var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) playFile(file);
+  });
+  window.addEventListener('dragend', function () {
+    dragDepth = 0;
+    document.body.classList.remove('dragging');
+  });
+
+  /* ----- global error surface (diagnostics) ----- */
+  window.addEventListener('error', function (e) {
+    showToast('页面错误: ' + (e.message || '未知错误') + ' @' + (e.lineno || '?'));
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e.reason;
+    showToast('未处理的异步错误: ' + (r && r.message ? r.message : String(r)));
+  });
+
+  /* ============================================================
+   * init
+   * ============================================================ */
+  buildTrackList();
+  updateTransport();
+
+  // Unlock the AudioContext on the very first user interaction of any kind.
+  // This way the context is already 'running' by the time a file is selected,
+  // so the media element gets routed into the graph instead of playing
+  // directly to the speakers (which would leave the analyser silent).
+  function unlockAudioCtx() {
+    ensureAudio();
+    if (ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch (e) { /* ignore */ } }
+  }
+  document.addEventListener('pointerdown', unlockAudioCtx, { once: true });
+  document.addEventListener('keydown', unlockAudioCtx, { once: true });
+
+  // diagnostic hook: open DevTools and type __musicBoxTest.dbg()
+  window.__musicBoxTest = {
+    playFile: playFile,
+    playDemo: playDemo,
+    togglePlay: togglePlay,
+    dbg: function () { return dbgEl.textContent; },
+    particles: function () { return particles.length; },
+    rings: function () { return rings.length; }
+  };
+})();
+</script>
+</body>
+</html>
